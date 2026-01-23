@@ -21,12 +21,13 @@ export async function POST(req: Request) {
     const prompt = buildOutreachPrompt(input);
 
     const completion = await client.chat.completions.create({
-      model: "gpt-4o-mini",
-      temperature: 0.35,
+      model: "gpt-4.1-mini",
       messages: [
         { role: "system", content: "Return strict JSON only." },
         { role: "user", content: prompt },
       ],
+      max_tokens: 550,
+      temperature: 0.5,
     });
 
     const raw = completion.choices[0]?.message?.content ?? "";

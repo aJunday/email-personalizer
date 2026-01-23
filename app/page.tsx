@@ -1,4 +1,3 @@
-// app/page.tsx
 "use client";
 
 import { useMemo, useState } from "react";
@@ -7,17 +6,14 @@ type Tone = "friendly" | "confident" | "direct" | "warm" | "casual";
 
 type Output = {
   subjectLines: string[];
-  linkedinMessage: string;
-  coldEmail: { subject: string; body: string };
-  followUpEmail: { subject: string; body: string };
-  rejectionEmail: { subject: string; body: string };
-  notes?: string[];
+  coldMessage: string; // linkedin message
+  followUp: string; // follow-up email body
+  rejectionEmail?: string; // optional rejection email body
 };
 
 export default function Home() {
   const [loading, setLoading] = useState(false);
 
-  // ✅ Match your Zod schema keys
   const [linkedinText, setLinkedinText] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [roleName, setRoleName] = useState("");
@@ -28,10 +24,12 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [debug, setDebug] = useState<string | null>(null);
 
-  // ✅ Schema requires linkedinText 50+ chars, company/role min 2
+  // ✅ must match schema min length so it doesn't feel like "max 50"
+  const minLinkedinChars = 50;
+
   const canGenerate = useMemo(() => {
     return (
-      linkedinText.trim().length >= 50 &&
+      linkedinText.trim().length >= minLinkedinChars &&
       companyName.trim().length >= 2 &&
       roleName.trim().length >= 2
     );
@@ -40,13 +38,14 @@ export default function Home() {
   async function generate() {
     setLoading(true);
     setError(null);
-    setOut(null);
     setDebug(null);
+    setOut(null);
 
+    // ✅ MUST match Zod schema keys
     const payload = {
-      linkedinText,
-      companyName,
-      roleName,
+      linkedinText: linkedinText.trim(),
+      companyName: companyName.trim(),
+      roleName: roleName.trim(),
       recruiterName: recruiterName.trim() ? recruiterName.trim() : undefined,
       tone,
     };
@@ -59,9 +58,9 @@ export default function Home() {
       });
 
       const text = await res.text();
+      setDebug(`HTTP ${res.status}\n\n${text}`);
 
       if (!res.ok) {
-        setDebug(`HTTP ${res.status}\n\n${text}`);
         setError(`Server error ${res.status}. Check debug below.`);
         return;
       }
@@ -70,39 +69,45 @@ export default function Home() {
       try {
         json = JSON.parse(text);
       } catch {
-        setDebug(`HTTP ${res.status}\n\n${text}`);
         setError("Server returned non-JSON. Check debug below.");
         return;
       }
 
       if (json?.ok === false) {
-        setDebug(`HTTP ${res.status}\n\n${text}`);
         setError(json.error || "API error.");
         return;
       }
 
-      // API returns { ok: true, output: {...} }
-      const output = (json.output ?? json) as Output;
+      // ✅ API returns { ok: true, output: {...} }
+      const output = json?.output ?? json;
 
-      // Validate minimum required fields
-      const ok =
-        Array.isArray(output.subjectLines) &&
-        output.subjectLines.length > 0 &&
-        typeof output.linkedinMessage === "string" &&
-        typeof output.coldEmail?.subject === "string" &&
-        typeof output.coldEmail?.body === "string" &&
-        typeof output.followUpEmail?.subject === "string" &&
-        typeof output.followUpEmail?.body === "string" &&
-        typeof output.rejectionEmail?.subject === "string" &&
-        typeof output.rejectionEmail?.body === "string";
+      // Normalize to our UI shape
+      const normalized: Output = {
+        subjectLines: output?.subjectLines ?? [],
+        coldMessage:
+          output?.coldMessage ??
+          output?.linkedinMessage ??
+          output?.linkedin_message ??
+          "",
+        followUp:
+          output?.followUp ??
+          output?.followUpEmail?.body ??
+          output?.followUpEmail ??
+          output?.follow_up ??
+          "",
+        rejectionEmail:
+          output?.rejectionEmail?.body ??
+          output?.rejectionEmail ??
+          output?.rejection_email ??
+          undefined,
+      };
 
-      if (!ok) {
-        setDebug(`HTTP ${res.status}\n\n${text}`);
+      if (!normalized.coldMessage || !normalized.followUp) {
         setError("Output missing fields. Check debug below.");
         return;
       }
 
-      setOut(output);
+      setOut(normalized);
     } catch (e: any) {
       console.error(e);
       setError("Fetch failed (check console).");
@@ -111,46 +116,46 @@ export default function Home() {
     }
   }
 
-  function SectionTitle({ children }: { children: React.ReactNode }) {
-    return (
-      <h2 className="text-xl font-extrabold text-yellow-300 m-0">{children}</h2>
-    );
-  }
-
   return (
     <main className="min-h-screen px-6 py-10">
       <div className="max-w-5xl mx-auto">
-        <h1 className="text-4xl md:text-5xl font-extrabold mb-6">
-          Cold Email <span className="text-accent">Personalizer</span> ✉️
+        {/* ✅ New creative heading (company-focused) */}
+        <h1 className="text-4xl md:text-5xl font-extrabold mb-2">
+          Recruiter Outreach Generator <span className="text-accent">for Companies</span> ⚡
         </h1>
+        <p className="opacity-80 mb-6">
+          Paste a LinkedIn profile + pick a company and role — get subject lines, a LinkedIn DM, a cold email, and a follow-up.
+        </p>
 
         {/* FORM */}
         <div className="glass p-6 grid gap-6">
-          <label className="grid gap-2">
-            <span className="label-yellow">
-              LinkedIn Text (paste About + experience bullets)
-            </span>
-            <textarea
-              value={linkedinText}
-              onChange={(e) => setLinkedinText(e.target.value)}
-              placeholder="Paste LinkedIn About + 2–3 experience bullets (50+ characters)…"
-              className="input-dark min-h-[170px] resize-y"
-            />
- <span className="text-xs opacity-70">
-  Minimum 50 characters • You have{" "}
-  <b className={linkedinText.trim().length >= 50 ? "text-green-400" : "text-red-300"}>
-    {linkedinText.trim().length}
-  </b>
-  {linkedinText.trim().length >= 50
-    ? " ✅"
-    : ` (need ${50 - linkedinText.trim().length} more)`}
-</span>
+          <div className="grid gap-3">
+            <label className="grid gap-2">
+              <span className="label-blue font-extrabold">
+                LinkedIn Text (About + experience bullets){" "}
+                <span className="opacity-70 font-semibold">
+                  ({linkedinText.trim().length}/{minLinkedinChars} min)
+                </span>
+              </span>
 
-          </label>
+              <textarea
+                value={linkedinText}
+                onChange={(e) => setLinkedinText(e.target.value)}
+                placeholder="Paste LinkedIn About + 2–3 experience bullets (50+ characters)…"
+                className="input-dark min-h-[160px] resize-y"
+              />
+              {linkedinText.trim().length < minLinkedinChars && (
+                <span className="text-xs opacity-70">
+                  Add about{" "}
+                  <b>{minLinkedinChars - linkedinText.trim().length}</b> more characters.
+                </span>
+              )}
+            </label>
+          </div>
 
           <div className="grid md:grid-cols-2 gap-4">
             <label className="grid gap-2">
-              <span className="label-yellow">Company Name</span>
+              <span className="label-violet font-extrabold">Company</span>
               <input
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
@@ -160,11 +165,11 @@ export default function Home() {
             </label>
 
             <label className="grid gap-2">
-              <span className="label-yellow">Role Name</span>
+              <span className="label-cyan font-extrabold">Role</span>
               <input
                 value={roleName}
                 onChange={(e) => setRoleName(e.target.value)}
-                placeholder="Software Engineer Intern"
+                placeholder="Software Engineer"
                 className="input-dark"
               />
             </label>
@@ -172,17 +177,19 @@ export default function Home() {
 
           <div className="grid md:grid-cols-2 gap-4">
             <label className="grid gap-2">
-              <span className="label-yellow">Recruiter Name (optional)</span>
+              <span className="label-emerald font-extrabold">
+                Recruiter name <span className="opacity-70 font-semibold">(optional)</span>
+              </span>
               <input
                 value={recruiterName}
                 onChange={(e) => setRecruiterName(e.target.value)}
-                placeholder="Alex"
+                placeholder="Ava"
                 className="input-dark"
               />
             </label>
 
             <label className="grid gap-2">
-              <span className="label-yellow">Tone</span>
+              <span className="label-pink font-extrabold">Tone</span>
               <select
                 value={tone}
                 onChange={(e) => setTone(e.target.value as Tone)}
@@ -208,82 +215,65 @@ export default function Home() {
 
             {!canGenerate && (
               <span className="text-sm opacity-70">
-                Needs: LinkedIn text 50+ chars + company + role
+                Needs: LinkedIn text (50+), company, and role.
               </span>
             )}
           </div>
         </div>
 
+        {/* ERRORS */}
         {error && <p className="text-red-400 mt-4 font-semibold">{error}</p>}
 
         {/* OUTPUT */}
         {out && (
           <div className="mt-6 grid gap-4 animate-fade-up">
             <div className="glass p-5">
-              <SectionTitle>Subject Lines</SectionTitle>
+              <h2 className="text-xl font-extrabold text-sky-300 m-0">
+                Subject Lines
+              </h2>
               <ul className="mt-3 list-disc pl-6">
-                {out.subjectLines.map((s, i) => (
+                {out.subjectLines?.map((s, i) => (
                   <li key={i}>{s}</li>
                 ))}
               </ul>
             </div>
 
             <div className="glass p-5">
-              <SectionTitle>LinkedIn Message</SectionTitle>
+              <h2 className="text-xl font-extrabold text-sky-300 m-0">
+                LinkedIn Message
+              </h2>
               <pre className="mt-3 whitespace-pre-wrap leading-7">
-                {out.linkedinMessage}
+                {out.coldMessage}
               </pre>
             </div>
 
             <div className="glass p-5">
-              <SectionTitle>Cold Email</SectionTitle>
-              <div className="mt-3 text-sm opacity-80">
-                <b>Subject:</b> {out.coldEmail.subject}
-              </div>
-              <pre className="mt-2 whitespace-pre-wrap leading-7">
-                {out.coldEmail.body}
+              <h2 className="text-xl font-extrabold text-sky-300 m-0">
+                Follow-up Email
+              </h2>
+              <pre className="mt-3 whitespace-pre-wrap leading-7">
+                {out.followUp}
               </pre>
             </div>
 
-            <div className="glass p-5">
-              <SectionTitle>Follow-up Email</SectionTitle>
-              <div className="mt-3 text-sm opacity-80">
-                <b>Subject:</b> {out.followUpEmail.subject}
-              </div>
-              <pre className="mt-2 whitespace-pre-wrap leading-7">
-                {out.followUpEmail.body}
-              </pre>
-            </div>
-
-            <div className="glass p-5">
-              <SectionTitle>Rejection Email</SectionTitle>
-              <div className="mt-3 text-sm opacity-80">
-                <b>Subject:</b> {out.rejectionEmail.subject}
-              </div>
-              <pre className="mt-2 whitespace-pre-wrap leading-7">
-                {out.rejectionEmail.body}
-              </pre>
-            </div>
-
-            {!!out.notes?.length && (
+            {/* Optional rejection email (if your API returns it) */}
+            {out.rejectionEmail && (
               <div className="glass p-5">
-                <SectionTitle>Notes</SectionTitle>
-                <ul className="mt-3 list-disc pl-6">
-                  {out.notes.map((n, i) => (
-                    <li key={i}>{n}</li>
-                  ))}
-                </ul>
+                <h2 className="text-xl font-extrabold text-sky-300 m-0">
+                  Rejection Email (optional)
+                </h2>
+                <pre className="mt-3 whitespace-pre-wrap leading-7">
+                  {out.rejectionEmail}
+                </pre>
               </div>
             )}
           </div>
         )}
 
-        {/* DEBUG (only appears when there is an error) */}
+        {/* DEBUG */}
         {debug && (
           <div className="glass p-5 mt-6">
-            <h2 className="text-xl font-extrabold text-yellow-300 m-0">
-              Debug
-            </h2>
+            <h2 className="text-xl font-extrabold text-sky-300 m-0">Debug</h2>
             <pre className="mt-3 whitespace-pre-wrap text-xs opacity-90">
               {debug}
             </pre>
@@ -291,11 +281,8 @@ export default function Home() {
         )}
       </div>
 
+      {/* Global helpers (keeps dropdown readable + label colors) */}
       <style jsx global>{`
-        .label-yellow {
-          font-weight: 900;
-          color: #fde047;
-        }
         .input-dark {
           padding: 10px;
           border-radius: 12px;
@@ -304,9 +291,32 @@ export default function Home() {
           color: white;
           outline: none;
         }
+        .input-dark:focus {
+          border-color: rgba(125, 211, 252, 0.6);
+          box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12);
+        }
+
+        /* Fix dropdown options being invisible on Windows */
         .input-dark option {
-          color: black;
-          background: white;
+          color: #0b1220;
+          background: #ffffff;
+        }
+
+        /* Label colors (each different) */
+        .label-blue {
+          color: #60a5fa; /* blue */
+        }
+        .label-violet {
+          color: #a78bfa; /* violet */
+        }
+        .label-cyan {
+          color: #22d3ee; /* cyan */
+        }
+        .label-emerald {
+          color: #34d399; /* emerald */
+        }
+        .label-pink {
+          color: #f472b6; /* pink */
         }
       `}</style>
     </main>

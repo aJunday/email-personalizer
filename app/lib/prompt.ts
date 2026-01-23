@@ -30,7 +30,7 @@ Hard rules:
 Return this exact JSON shape:
 
 {
-  "subjectLines": string[5],
+  "subjectLines": string[3],
   "linkedinMessage": string,
   "coldEmail": { "subject": string, "body": string },
   "followUpEmail": { "subject": string, "body": string },
